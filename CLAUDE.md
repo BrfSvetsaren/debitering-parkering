@@ -1,0 +1,1 @@
+The goal of this project is to maintain an updated list of users in Librebooking using the librebooking api. It should also call the zaptec api to get the consumption of how much each member has charged during a month and update a billing document.

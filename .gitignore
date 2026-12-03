@@ -1,0 +1,10 @@
+# Inloggningsuppgifter
+.env
+
+# Personuppgifter / genererade filer
+medlemmar.xml
+medlemsförtening*.xlsx
+debitering_*.xlsx
+*.csv
+
+__pycache__/
