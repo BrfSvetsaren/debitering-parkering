@@ -30,11 +30,16 @@ python3 webapp.py --port 8080
 
 Tre flikar:
 
-- **Användare** – sök/filtrera bland LibreBooking-användare, ladda ner som CSV.
+- **Användare** – hämta (på knapptryck) och sök/filtrera bland LibreBooking-användare, ladda ner som CSV.
 - **Synk** – förhandsgranska vad som skulle skapas/uppdateras från `medlemmar.xml`
   och genomför det med en knapp (kräver bekräftelse).
 - **Debitering** – välj månad (och ev. pris per kWh), se förbrukning per lägenhet och
-  ladda ner den ifyllda debiteringsfilen.
+  ladda ner den ifyllda debiteringsfilen. Lägenhet kopplas via `medlemmar.xml`; kryssa i
+  *Koppla även via LibreBooking* för att också använda LibreBooking. Om någon Zaptec-användare
+  inte kan kopplas kan en ny medlemsförteckning (XML) laddas upp direkt i fliken.
+
+Gränssnittet kontaktar aldrig LibreBooking automatiskt – bara när du klickar på
+*Hämta från LibreBooking*, *Förhandsgranska* (Synk) eller har kryssat i rutan ovan.
 
 Servern använder bara Pythons standardbibliotek (plus `openpyxl`) och lyssnar endast på
 localhost, eftersom den loggar in med uppgifterna i `.env`. Använd `--host 0.0.0.0` bara
@@ -78,6 +83,7 @@ e-post (LibreBooking först, `medlemmar.xml` som reserv) och fyller i `debiterin
 python3 zaptec_billing.py                          # förra månaden
 python3 zaptec_billing.py --month 2026-11
 python3 zaptec_billing.py --price-ex-moms 2.50     # fyll även i pris per kWh
+python3 zaptec_billing.py --no-librebooking        # koppla lägenhet bara via medlemmar.xml
 ```
 
 Resultatet sparas som `debitering_laddning_ÅÅÅÅ-MM.xlsx`.

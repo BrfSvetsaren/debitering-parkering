@@ -52,6 +52,11 @@ class UserCache:
                 self.fetched_at = time.time()
             return self.users, self.rows, self.fetched_at
 
+    def peek(self) -> tuple[list[dict] | None, float | None]:
+        """Cachade rader utan att hämta något."""
+        with self.lock:
+            return self.rows, self.fetched_at
+
     def invalidate(self) -> None:
         with self.lock:
             self.users = self.rows = self.fetched_at = None
@@ -159,13 +164,13 @@ _BILLING: dict[str, tuple[dict, float]] = {}
 BILLING_TTL = 300  # sekunder – nedladdningen återanvänder förhandsgranskningen
 
 
-def billing(month: str | None, cached: bool = False) -> dict:
-    key = month or ""
+def billing(month: str | None, use_librebooking: bool, cached: bool = False) -> dict:
+    key = f"{month or ''}|{use_librebooking}"
     hit = _BILLING.get(key)
     if cached and hit and time.time() - hit[1] < BILLING_TTL:
         return hit[0]
-    users, _, _ = CACHE.get()
-    b = zaptec_billing.compute_billing(month or None, users)
+    users = CACHE.get()[0] if use_librebooking else None
+    b = zaptec_billing.compute_billing(month or None, users, use_librebooking)
     _BILLING[key] = (b, time.time())
     return b
 
@@ -209,14 +214,18 @@ class Handler(BaseHTTPRequestHandler):
             if url.path in ("/", "/index.html"):
                 self.send_bytes((STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
             elif url.path == "/api/users":
-                _, rows, ts = CACHE.get(refresh=q.get("refresh") == "1")
+                # Utan fetch=1 returneras bara det som redan är hämtat – inget anrop till LibreBooking.
+                if q.get("fetch") == "1":
+                    _, rows, ts = CACHE.get(refresh=True)
+                else:
+                    rows, ts = CACHE.peek()
                 self.send_json({"users": rows, "fetched_at": ts})
             elif url.path == "/api/sync/plan":
                 self.send_json(sync_plan())
             elif url.path == "/api/billing":
-                self.send_json(billing(q.get("month")))
+                self.send_json(billing(q.get("month"), q.get("lb") == "1"))
             elif url.path == "/api/billing.xlsx":
-                b = billing(q.get("month"), cached=True)
+                b = billing(q.get("month"), q.get("lb") == "1", cached=True)
                 price = float(q["price"].replace(",", ".")) if q.get("price") else None
                 buf = io.BytesIO()
                 zaptec_billing.write_workbook(b, buf, price_ex_moms=price)

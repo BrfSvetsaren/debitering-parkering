@@ -82,8 +82,9 @@ def month_range(month: str | None) -> tuple[dt.date, dt.date]:
     return dt.date(y, m, 1), dt.date(y, m, calendar.monthrange(y, m)[1])
 
 
-def apartment_lookup(users: list[dict] | None = None) -> dict[str, str]:
-    """e-post (gemener) -> lägenhetsnummer. LibreBooking först, medlemmar.xml som reserv.
+def apartment_lookup(users: list[dict] | None = None, use_librebooking: bool = True) -> dict[str, str]:
+    """e-post (gemener) -> lägenhetsnummer från medlemmar.xml, och om use_librebooking
+    även från LibreBooking (som då går före XML:en).
 
     users: färdighämtade LibreBooking-användare (annars hämtas de).
     """
@@ -92,6 +93,11 @@ def apartment_lookup(users: list[dict] | None = None) -> dict[str, str]:
     if xml.exists():
         members, _ = read_members(xml)
         lookup.update({m.email.lower(): m.apartment for m in members})
+    elif not use_librebooking:
+        raise RuntimeError("medlemmar.xml saknas – ladda upp en medlemsförteckning "
+                           "eller använd LibreBooking för att koppla lägenheter")
+    if not use_librebooking:
+        return lookup
     lb = connect()
     try:
         attr_id = int(apartment_attribute(lb)["id"])
@@ -104,7 +110,8 @@ def apartment_lookup(users: list[dict] | None = None) -> dict[str, str]:
     return lookup
 
 
-def compute_billing(month: str | None = None, users: list[dict] | None = None) -> dict:
+def compute_billing(month: str | None = None, users: list[dict] | None = None,
+                    use_librebooking: bool = True) -> dict:
     """Hämtar månadens sessioner och summerar per lägenhet."""
     load_env(HERE / ".env")
     first, last = month_range(month)
@@ -117,7 +124,7 @@ def compute_billing(month: str | None = None, users: list[dict] | None = None) -
         if not os.environ.get(key):
             raise RuntimeError(f"Sätt {key} (t.ex. i .env)")
     sessions = Zaptec(os.environ["ZAPTEC_USER"], os.environ["ZAPTEC_PASSWORD"]).sessions(start, end)
-    lookup = apartment_lookup(users)
+    lookup = apartment_lookup(users, use_librebooking)
 
     per_apt: dict[str, float] = defaultdict(float)
     per_apt_users: dict[str, set] = defaultdict(set)
@@ -138,7 +145,7 @@ def compute_billing(month: str | None = None, users: list[dict] | None = None) -
              "sessions": per_apt_count[apt], "users": sorted(per_apt_users[apt])}
             for apt in sorted(per_apt, key=int)]
     return {"month": f"{first:%Y-%m}", "first": first.isoformat(), "last": last.isoformat(),
-            "session_count": len(sessions), "rows": rows,
+            "session_count": len(sessions), "rows": rows, "used_librebooking": use_librebooking,
             "total_kwh": round(sum(per_apt.values()), 3),
             "unmatched": [{"who": w, "kwh": round(k, 3)} for w, k in sorted(unmatched.items())]}
 
@@ -176,10 +183,12 @@ def main() -> int:
     ap.add_argument("--template", default=str(HERE / "debiteringsmall.xlsx"))
     ap.add_argument("--out", help="utfil (standard: debitering_laddning_ÅÅÅÅ-MM.xlsx)")
     ap.add_argument("--price-ex-moms", type=float, help="Kr/kWh exkl moms")
+    ap.add_argument("--no-librebooking", action="store_true",
+                    help="koppla lägenhet bara via medlemmar.xml, hämta inget från LibreBooking")
     args = ap.parse_args()
 
     try:
-        b = compute_billing(args.month)
+        b = compute_billing(args.month, use_librebooking=not args.no_librebooking)
     except RuntimeError as e:
         sys.exit(str(e))
     print(f"{b['session_count']} laddsessioner {b['first']} – {b['last']}")

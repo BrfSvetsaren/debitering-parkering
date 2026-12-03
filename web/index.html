@@ -94,7 +94,7 @@
         <label class="field">Status
           <select id="user-status"><option value="">Alla</option><option>aktiv</option><option>inaktiv</option></select>
         </label>
-        <button class="btn" id="user-refresh">Hämta på nytt</button>
+        <button class="btn primary" id="user-refresh">Hämta från LibreBooking</button>
         <button class="btn" id="user-csv">Ladda ner CSV</button>
       </div>
       <div id="user-msg"></div>
@@ -125,6 +125,8 @@
       <div class="toolbar">
         <label class="field">Månad<input type="month" id="bill-month"></label>
         <label class="field">Kr/kWh exkl moms (valfritt)<input type="text" inputmode="decimal" id="bill-price" placeholder="t.ex. 2,50" size="12"></label>
+        <label class="field" style="flex-direction:row;align-items:center;gap:6px;color:var(--text)">
+          <input type="checkbox" id="bill-lb"> Koppla även via LibreBooking</label>
         <button class="btn primary" id="bill-load">Hämta</button>
         <button class="btn" id="bill-download" disabled>Ladda ner Excel</button>
       </div>
@@ -155,19 +157,29 @@ function selectTab(name) {
   document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
   document.querySelectorAll("main section").forEach((s) => (s.hidden = s.id !== `tab-${name}`));
   try { localStorage.setItem("tab", name); } catch {}
-  if (name === "users" && !users) loadUsers();
+  if (name === "users" && !users) showCachedUsers();
 }
 
 /* ---------- användare */
 let users = null;
-async function loadUsers(refresh = false) {
+// Visar bara det servern redan har hämtat – kontaktar inte LibreBooking.
+async function showCachedUsers() {
+  try {
+    const d = await api("/api/users");
+    if (d.users) { users = d.users; showFetched(d.fetched_at); renderUsers(); }
+    else $("#user-msg").innerHTML = `<p class="muted">Inga användare hämtade. Klicka på <b>Hämta från LibreBooking</b>.</p>`;
+  } catch (e) { showErr($("#user-msg"), e); }
+}
+function showFetched(ts) {
+  $("#user-msg").innerHTML = ts ? `<p class="muted">Hämtat ${new Date(ts * 1000).toLocaleString("sv-SE")}</p>` : "";
+}
+async function loadUsers() {
   const btn = $("#user-refresh"); btn.disabled = true;
   loading($("#user-msg"), "Hämtar användare från LibreBooking – det kan ta en minut …");
   try {
-    const d = await api(`/api/users${refresh ? "?refresh=1" : ""}`);
+    const d = await api("/api/users?fetch=1");
     users = d.users;
-    $("#user-msg").innerHTML = d.fetched_at
-      ? `<p class="muted">Hämtat ${new Date(d.fetched_at * 1000).toLocaleString("sv-SE")}</p>` : "";
+    showFetched(d.fetched_at);
     renderUsers();
   } catch (e) { showErr($("#user-msg"), e); }
   btn.disabled = false;
@@ -189,7 +201,7 @@ function renderUsers() {
 }
 $("#user-q").addEventListener("input", renderUsers);
 $("#user-status").addEventListener("change", renderUsers);
-$("#user-refresh").addEventListener("click", () => loadUsers(true));
+$("#user-refresh").addEventListener("click", () => loadUsers());
 $("#user-csv").addEventListener("click", () => {
   if (!users) return;
   const cols = ["lagenhet", "namn", "epost", "telefon", "status"];
@@ -275,8 +287,8 @@ function renderBill() {
     </div>
     ${b.unmatched.length ? `<div class="msg warn"><b>Kunde inte kopplas till lägenhet – tas inte med i filen</b>
       <ul class="log">${b.unmatched.map((u) => `<li>${esc(u.who)}: ${fmt(u.kwh, 3)} kWh</li>`).join("")}</ul>
-      <p>Användaren kopplas via e-post. Ladda upp en aktuell medlemsförteckning (XML) där e-postadressen finns med,
-        så räknas debiteringen om.</p>
+      <p>Användaren kopplas via e-post${b.used_librebooking ? "" : " mot medlemsförteckningen"}. Ladda upp en aktuell medlemsförteckning (XML) där e-postadressen finns med,
+        så räknas debiteringen om.${b.used_librebooking ? "" : " Du kan också kryssa i <b>Koppla även via LibreBooking</b> och hämta igen."}</p>
       <div class="toolbar" style="margin:0">
         <label class="field">Medlemsförteckning (XML)<input type="file" id="members-file" accept=".xml,application/xml,text/xml"></label>
         <button class="btn primary" id="members-upload">Ladda upp och räkna om</button>
@@ -289,10 +301,12 @@ function renderBill() {
         ${hasPrice ? `<td class="num">${fmt(r.billed * pr * 1.25, 2)}</td>` : ""}</tr>`).join("")}</tbody>
     </table></div>` : `<p class="muted">Ingen laddning denna månad.</p>`}`;
 }
+const billQuery = () => `month=${encodeURIComponent($("#bill-month").value)}&lb=${$("#bill-lb").checked ? 1 : 0}`;
+$("#bill-lb").addEventListener("change", () => { if (bill) { bill = null; $("#bill-result").innerHTML = ""; $("#bill-download").disabled = true; } });
 async function loadBill() {
   const btn = $("#bill-load"); btn.disabled = true; $("#bill-download").disabled = true;
   loading($("#bill-msg"), "Hämtar laddsessioner från Zaptec …");
-  try { bill = await api(`/api/billing?month=${encodeURIComponent($("#bill-month").value)}`); $("#bill-msg").innerHTML = ""; renderBill(); $("#bill-download").disabled = false; }
+  try { bill = await api(`/api/billing?${billQuery()}`); $("#bill-msg").innerHTML = ""; renderBill(); $("#bill-download").disabled = false; }
   catch (e) { showErr($("#bill-msg"), e); }
   btn.disabled = false;
 }
@@ -317,7 +331,7 @@ $("#bill-result").addEventListener("click", async (ev) => {
 $("#bill-download").addEventListener("click", () => {
   const p = price();
   if (p && Number.isNaN(parseFloat(p))) { showErr($("#bill-msg"), new Error("Ogiltigt pris")); return; }
-  location.href = `/api/billing.xlsx?month=${encodeURIComponent($("#bill-month").value)}${p ? `&price=${encodeURIComponent(p)}` : ""}`;
+  location.href = `/api/billing.xlsx?${billQuery()}${p ? `&price=${encodeURIComponent(p)}` : ""}`;
 });
 
 /* ---------- start */
