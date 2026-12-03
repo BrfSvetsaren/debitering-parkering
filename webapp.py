@@ -136,7 +136,33 @@ MAX_UPLOAD = 20 * 1024 * 1024
 MEMBERS_LOCK = threading.Lock()
 
 
-def upload_members(data: bytes) -> dict:
+MEMBERS_META = HERE / "medlemmar.meta.json"
+
+
+def members_info() -> dict:
+    """Status för medlemmar.xml: när den laddades upp (eller ändrades) och hur många medlemmar."""
+    target = HERE / "medlemmar.xml"
+    if not target.exists():
+        return {"exists": False}
+    mtime = target.stat().st_mtime
+    info = {"exists": True, "updated_at": mtime, "source": "file", "filename": target.name}
+    try:
+        meta = json.loads(MEMBERS_META.read_text(encoding="utf-8"))
+        # Metadata gäller bara om filen inte bytts ut för hand efter uppladdningen.
+        if abs(meta.get("file_mtime", 0) - mtime) < 1:
+            info.update(source="upload", updated_at=meta["uploaded_at"],
+                        filename=meta.get("filename") or target.name)
+    except (OSError, ValueError, KeyError):
+        pass
+    try:
+        members, warnings = sync_users.read_members(target)
+        info.update(member_count=len(members), warning_count=len(warnings))
+    except Exception as e:  # noqa: BLE001
+        info["error"] = f"Filen kan inte läsas: {e}"
+    return info
+
+
+def upload_members(data: bytes, filename: str = "") -> dict:
     """Validera en uppladdad medlems-XML och ersätt medlemmar.xml (gammal sparas som .bak)."""
     if not data.strip():
         raise RuntimeError("Filen är tom")
@@ -156,8 +182,11 @@ def upload_members(data: bytes) -> dict:
         if target.exists():
             target.replace(HERE / "medlemmar.xml.bak")
         tmp.replace(target)
+        MEMBERS_META.write_text(json.dumps({
+            "uploaded_at": time.time(), "filename": Path(filename).name[:200],
+            "file_mtime": target.stat().st_mtime}, ensure_ascii=False), encoding="utf-8")
     _BILLING.clear()
-    return {"member_count": len(members), "warnings": warnings}
+    return {"member_count": len(members), "warnings": warnings, "info": members_info()}
 
 
 _BILLING: dict[str, tuple[dict, float]] = {}
@@ -213,6 +242,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path in ("/", "/index.html"):
                 self.send_bytes((STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
+            elif url.path == "/api/members":
+                self.send_json(members_info())
             elif url.path == "/api/users":
                 # Utan fetch=1 returneras bara det som redan är hämtat – inget anrop till LibreBooking.
                 if q.get("fetch") == "1":
@@ -251,7 +282,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             raw = self.rfile.read(length)
             if url.path == "/api/members":
-                self.send_json(upload_members(raw))
+                name = urllib.parse.unquote(self.headers.get("X-Filename") or "")
+                self.send_json(upload_members(raw, name))
                 return
             body = json.loads(raw or b"{}")
             if url.path == "/api/sync/apply":

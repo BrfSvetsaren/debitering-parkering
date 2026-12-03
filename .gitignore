@@ -10,3 +10,4 @@ debitering_*.xlsx
 __pycache__/
 medlemmar.xml.bak
 medlemmar.xml.upload
+medlemmar.meta.json

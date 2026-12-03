@@ -112,6 +112,7 @@
       <h2>Synka medlemmar till LibreBooking</h2>
       <p class="lead">Jämför <code>medlemmar.xml</code> med LibreBooking. Nya användare skapas som inaktiva och får inget mejl.
         Ingen användare raderas.</p>
+      <p class="muted" id="sync-members-status"></p>
       <div class="toolbar"><button class="btn primary" id="sync-plan">Förhandsgranska</button></div>
       <div id="sync-msg"></div>
       <div id="sync-result"></div>
@@ -133,6 +134,28 @@
       </div>
       <div id="bill-msg"></div>
       <div id="bill-result"></div>
+    </div>
+
+    <div class="card" id="members-card">
+      <h2>Medlemsförteckning</h2>
+      <p class="lead">Används för att koppla laddning till lägenhet (via e-post) och för synk till LibreBooking.
+        Ladda upp en ny när medlemmar har flyttat in eller ut.</p>
+      <div id="members-status"><span class="muted">Läser status …</span></div>
+      <details id="members-howto"><summary>Så hämtar du medlemsförteckningen från HSB</summary>
+        <ol class="log">
+          <li>Logga in på <a href="https://www.hsb.se" target="_blank" rel="noopener">hsb.se</a>.</li>
+          <li>Gå till <b>Verktyg → Fastighetsrapporter</b> och välj rapporten <b>Medlemsförteckning</b>.</li>
+          <li>Kryssa i kolumnen <b>E-post</b> i listan till höger, så att e-postadresserna kommer med.</li>
+          <li>Klicka på <b>Uppdatera vy</b>.</li>
+          <li>Klicka på <b>Export</b>, välj <b>Data</b> och formatet <b>XML</b> och klicka på <b>Exportera</b>.</li>
+          <li>Välj den nedladdade filen nedan och klicka på <b>Ladda upp</b>.</li>
+        </ol>
+      </details>
+      <div class="toolbar" style="margin:12px 0 0">
+        <label class="field">Ny medlemsförteckning (XML)<input type="file" id="members-file" accept=".xml,application/xml,text/xml"></label>
+        <button class="btn primary" id="members-upload">Ladda upp</button>
+      </div>
+      <div id="members-msg"></div>
     </div>
   </section>
 </main>
@@ -288,23 +311,9 @@ function renderBill() {
     </div>
     ${b.unmatched.length ? `<div class="msg warn"><b>Kunde inte kopplas till lägenhet – tas inte med i filen</b>
       <ul class="log">${b.unmatched.map((u) => `<li>${esc(u.who)}: ${fmt(u.kwh, 3)} kWh</li>`).join("")}</ul>
-      <p>Användaren kopplas via e-post${b.used_librebooking ? "" : " mot medlemsförteckningen"}. Ladda upp en aktuell medlemsförteckning (XML) där e-postadressen finns med,
-        så räknas debiteringen om.${b.used_librebooking ? "" : " Du kan också kryssa i <b>Koppla även via LibreBooking</b> och hämta igen."}</p>
-      <details open style="margin:0 0 12px"><summary>Så hämtar du medlemsförteckningen från HSB</summary>
-        <ol class="log">
-          <li>Logga in på <a href="https://www.hsb.se" target="_blank" rel="noopener">hsb.se</a>.</li>
-          <li>Gå till <b>Verktyg → Fastighetsrapporter</b> och välj rapporten <b>Medlemsförteckning</b>.</li>
-          <li>Kryssa i kolumnen <b>E-post</b> i listan till höger, så att e-postadresserna kommer med.</li>
-          <li>Klicka på <b>Uppdatera vy</b>.</li>
-          <li>Klicka på <b>Export</b>, välj <b>Data</b> och formatet <b>XML</b> och klicka på <b>Exportera</b>.</li>
-          <li>Välj den nedladdade filen nedan och klicka på <b>Ladda upp och räkna om</b>.</li>
-        </ol>
-      </details>
-      <div class="toolbar" style="margin:0">
-        <label class="field">Medlemsförteckning (XML)<input type="file" id="members-file" accept=".xml,application/xml,text/xml"></label>
-        <button class="btn primary" id="members-upload">Ladda upp och räkna om</button>
-      </div>
-      <div id="members-msg"></div></div>` : ""}
+      <p style="margin-bottom:0">Användaren kopplas via e-post${b.used_librebooking ? "" : " mot medlemsförteckningen"}.
+        <a href="#members-card" id="goto-members">Ladda upp en aktuell medlemsförteckning</a> där e-postadressen finns med,
+        så räknas debiteringen om.${b.used_librebooking ? "" : " Du kan också kryssa i <b>Koppla även via LibreBooking</b> och hämta igen."}</p></div>` : ""}
     ${b.rows.length ? `<div class="tablewrap"><table>
       <thead><tr><th class="num">Lgh</th><th>Användare</th><th class="num">Sessioner</th><th class="num">kWh</th><th class="num">Debiteras</th>${hasPrice ? `<th class="num">Kr inkl moms</th>` : ""}</tr></thead>
       <tbody>${b.rows.map((r) => `<tr><td class="num">${esc(r.apartment)}</td><td>${r.users.map(esc).join(", ")}</td>
@@ -321,23 +330,59 @@ async function loadBill() {
   catch (e) { showErr($("#bill-msg"), e); }
   btn.disabled = false;
 }
-$("#bill-result").addEventListener("click", async (ev) => {
-  if (ev.target.id !== "members-upload") return;
-  const file = $("#members-file").files[0];
+/* ---------- medlemsförteckning */
+function ago(ts) {
+  const days = Math.floor((Date.now() / 1000 - ts) / 86400);
+  return days <= 0 ? "i dag" : days === 1 ? "i går" : `för ${days} dagar sedan`;
+}
+function renderMembersInfo(i) {
+  let html, short;
+  if (!i.exists) {
+    html = `<div class="msg warn">Ingen medlemsförteckning är uppladdad ännu.</div>`;
+    short = "Ingen medlemsförteckning uppladdad – ladda upp en under fliken Debitering.";
+  } else {
+    const when = new Date(i.updated_at * 1000).toLocaleString("sv-SE", { dateStyle: "long", timeStyle: "short" });
+    const verb = i.source === "upload" ? "Senast uppladdad" : "Senast ändrad";
+    const old = Date.now() / 1000 - i.updated_at > 90 * 86400;
+    html = `<div class="msg ${i.error || old ? "warn" : ""}"><b>${verb} ${esc(when)}</b> (${ago(i.updated_at)})
+      ${i.source === "upload" ? ` – fil: ${esc(i.filename)}` : ""}
+      ${i.member_count !== undefined ? `<br><span class="muted">${i.member_count} medlemmar med e-post</span>` : ""}
+      ${old ? `<br>Förteckningen är äldre än tre månader – överväg att ladda upp en ny.` : ""}
+      ${i.error ? `<br>${esc(i.error)}` : ""}</div>`;
+    short = `Medlemsförteckning: ${verb.toLowerCase()} ${when} (${ago(i.updated_at)}).`;
+  }
+  $("#members-status").innerHTML = html;
+  $("#sync-members-status").textContent = short;
+}
+async function loadMembersInfo() {
+  try { renderMembersInfo(await api("/api/members")); }
+  catch (e) { showErr($("#members-status"), e); }
+}
+$("#bill-result").addEventListener("click", (ev) => {
+  if (ev.target.id === "goto-members") $("#members-howto").open = true;
+});
+$("#members-upload").addEventListener("click", async () => {
+  const btn = $("#members-upload"), file = $("#members-file").files[0];
   if (!file) { showErr($("#members-msg"), new Error("Välj en XML-fil först")); return; }
-  if (!confirm(`Ersätt nuvarande medlemmar.xml med ${file.name}? Den gamla sparas som medlemmar.xml.bak.`)) return;
-  ev.target.disabled = true;
+  if (!confirm(`Ersätt nuvarande medlemsförteckning med ${file.name}? Den gamla sparas som medlemmar.xml.bak.`)) return;
+  btn.disabled = true;
   loading($("#members-msg"), "Laddar upp …");
   try {
-    const before = bill.unmatched.length;
-    const r = await api("/api/members", { method: "POST", body: file, headers: { "Content-Type": "application/xml" } });
-    await loadBill();
-    const after = bill.unmatched.length;
-    $("#bill-msg").innerHTML = `<div class="msg">Medlemsförteckningen uppdaterad (${r.member_count} medlemmar med e-post).
-      ${before - after} av ${before} okopplade användare kunde nu kopplas till lägenhet.
-      ${r.warnings.length ? `${r.warnings.length} varningar – se fliken Synk.` : ""}
+    const r = await api("/api/members", { method: "POST", body: file,
+      headers: { "Content-Type": "application/xml", "X-Filename": encodeURIComponent(file.name) } });
+    renderMembersInfo(r.info);
+    $("#members-file").value = "";
+    let extra = "";
+    if (bill) {  // räkna om debiteringen som visas
+      const before = bill.unmatched.length;
+      await loadBill();
+      if (before) extra = ` ${before - bill.unmatched.length} av ${before} okopplade användare kunde nu kopplas till lägenhet.`;
+    }
+    $("#members-msg").innerHTML = `<div class="msg">Uppladdad – ${r.member_count} medlemmar med e-post.${extra}
+      ${r.warnings.length ? ` ${r.warnings.length} varningar visas under Synk.` : ""}
       Gå till fliken <b>Synk</b> för att även lägga in nya medlemmar i LibreBooking.</div>`;
-  } catch (e) { showErr($("#members-msg"), e); ev.target.disabled = false; }
+  } catch (e) { showErr($("#members-msg"), e); }
+  btn.disabled = false;
 });
 $("#bill-download").addEventListener("click", () => {
   const p = price();
@@ -348,6 +393,7 @@ $("#bill-download").addEventListener("click", () => {
 /* ---------- start */
 let start = "users"; try { start = localStorage.getItem("tab") || "users"; } catch {}
 selectTab(start);
+loadMembersInfo();
 </script>
 </body>
 </html>
