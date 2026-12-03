@@ -1,0 +1,75 @@
+# debitering-parkering
+
+Verktyg för Brf Svetsaren för att hålla användarlistan i [LibreBooking](https://boka.brfsvetsaren.se)
+uppdaterad och för att skapa månadens debiteringsfil för laddning från Zaptec.
+
+## Förutsättningar
+
+- Python 3.10+
+- `openpyxl` (för Excel-filerna): `pip install openpyxl`
+- En fil `.env` i projektmappen (checkas **inte** in):
+
+  ```
+  LIBREBOOKING_USER=<admin-e-post>
+  LIBREBOOKING_PASSWORD=<lösenord>
+  ZAPTEC_USER=<zaptec-e-post>
+  ZAPTEC_PASSWORD=<lösenord>
+  # valfritt, standard är https://boka.brfsvetsaren.se
+  # LIBREBOOKING_URL=https://boka.brfsvetsaren.se
+  ```
+
+- `medlemmar.xml` – medlemsförteckning exporterad som XML (innehåller personuppgifter
+  och checkas **inte** in).
+
+## Skript
+
+### `sync_users.py` – synka medlemmar till LibreBooking
+
+Läser `medlemmar.xml` och skapar/uppdaterar användare i LibreBooking.
+
+- En användare per unik e-postadress.
+- Lägenhetsnummer = fjärde talet i objektsnumret (t.ex. `99-9105-1-28` → `28`) och
+  sparas i användarattributet *Lägenhetsnummer*.
+- Nya användare skapas som **inaktiva** och får inget mejl.
+- Befintliga användare uppdateras om namn, telefon eller lägenhet skiljer sig; deras status ändras inte.
+- Användare som finns i LibreBooking men inte i XML:en rapporteras men raderas inte.
+
+```sh
+python3 sync_users.py            # torrkörning, visar vad som skulle ändras
+python3 sync_users.py --apply    # genomför ändringarna
+```
+
+Flaggor: `--xml <fil>`, `--no-update` (skapa bara nya), `--limit N` (för test).
+
+### `list_users.py` – lista användare
+
+Listar alla användare i LibreBooking (aktiva och inaktiva) med lägenhetsnummer.
+
+```sh
+python3 list_users.py              # tabell
+python3 list_users.py --csv > users.csv
+```
+
+### `zaptec_billing.py` – debiteringsfil för laddning
+
+Hämtar månadens laddsessioner från Zaptec, kopplar dem till lägenhet via användarens
+e-post (LibreBooking först, `medlemmar.xml` som reserv) och fyller i `debiteringsmall.xlsx`.
+
+```sh
+python3 zaptec_billing.py                          # förra månaden
+python3 zaptec_billing.py --month 2026-11
+python3 zaptec_billing.py --price-ex-moms 2.50     # fyll även i pris per kWh
+```
+
+Resultatet sparas som `debitering_laddning_ÅÅÅÅ-MM.xlsx`.
+
+- IMD-typ `MV` (Motorvärmare/Laddstolpe), enhet kWh, Brfnr 9105.
+- En rad per lägenhet. Mallen tillåter bara heltal i mätarställning, så raden blir
+  *från 0 till månadens förbrukning avrundad till hela kWh*.
+- Sessioner som inte kan kopplas till en lägenhet skrivs ut i terminalen och tas inte med i filen.
+- Pris inkl moms räknas som exkl moms + 25 %.
+
+## Personuppgifter
+
+`.env`, `medlemmar.xml`, medlemsförteckningar och genererade debiteringsfiler är
+undantagna i `.gitignore` och ska inte checkas in.
