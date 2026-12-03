@@ -63,6 +63,7 @@
   .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent);
              border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  a { color: var(--accent); }
   details { margin-top: 10px; } summary { cursor: pointer; font-weight: 600; }
   ul.log { margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
   ul.log li.bad { color: var(--err); }
@@ -289,6 +290,16 @@ function renderBill() {
       <ul class="log">${b.unmatched.map((u) => `<li>${esc(u.who)}: ${fmt(u.kwh, 3)} kWh</li>`).join("")}</ul>
       <p>Användaren kopplas via e-post${b.used_librebooking ? "" : " mot medlemsförteckningen"}. Ladda upp en aktuell medlemsförteckning (XML) där e-postadressen finns med,
         så räknas debiteringen om.${b.used_librebooking ? "" : " Du kan också kryssa i <b>Koppla även via LibreBooking</b> och hämta igen."}</p>
+      <details open style="margin:0 0 12px"><summary>Så hämtar du medlemsförteckningen från HSB</summary>
+        <ol class="log">
+          <li>Logga in på <a href="https://www.hsb.se" target="_blank" rel="noopener">hsb.se</a>.</li>
+          <li>Gå till <b>Verktyg → Fastighetsrapporter</b> och välj rapporten <b>Medlemsförteckning</b>.</li>
+          <li>Kryssa i kolumnen <b>E-post</b> i listan till höger, så att e-postadresserna kommer med.</li>
+          <li>Klicka på <b>Uppdatera vy</b>.</li>
+          <li>Klicka på <b>Export</b>, välj <b>Data</b> och formatet <b>XML</b> och klicka på <b>Exportera</b>.</li>
+          <li>Välj den nedladdade filen nedan och klicka på <b>Ladda upp och räkna om</b>.</li>
+        </ol>
+      </details>
       <div class="toolbar" style="margin:0">
         <label class="field">Medlemsförteckning (XML)<input type="file" id="members-file" accept=".xml,application/xml,text/xml"></label>
         <button class="btn primary" id="members-upload">Ladda upp och räkna om</button>

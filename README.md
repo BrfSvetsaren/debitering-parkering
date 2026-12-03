@@ -19,7 +19,16 @@ uppdaterad och för att skapa månadens debiteringsfil för laddning från Zapte
   ```
 
 - `medlemmar.xml` – medlemsförteckning exporterad som XML (innehåller personuppgifter
-  och checkas **inte** in).
+  och checkas **inte** in). Kan också laddas upp i webbgränssnittets Debitering-flik.
+
+### Hämta medlemsförteckningen från HSB
+
+1. Logga in på [hsb.se](https://www.hsb.se).
+2. Gå till **Verktyg → Fastighetsrapporter** och välj rapporten **Medlemsförteckning**.
+3. Kryssa i kolumnen **E-post** i listan till höger, så att e-postadresserna kommer med.
+4. Klicka på **Uppdatera vy**.
+5. Klicka på **Export**, välj **Data** och formatet **XML** och klicka på **Exportera**.
+6. Spara filen som `medlemmar.xml` i projektmappen, eller ladda upp den i webbgränssnittet.
 
 ## Webbgränssnitt
 
