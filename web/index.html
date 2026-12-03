@@ -259,13 +259,7 @@ try { const p = localStorage.getItem("price"); if (p) $("#bill-price").value = p
 const price = () => $("#bill-price").value.trim().replace(",", ".");
 let bill = null;
 
-$("#bill-load").addEventListener("click", async () => {
-  const btn = $("#bill-load"); btn.disabled = true; $("#bill-download").disabled = true; $("#bill-result").innerHTML = "";
-  loading($("#bill-msg"), "Hämtar laddsessioner från Zaptec …");
-  try { bill = await api(`/api/billing?month=${encodeURIComponent($("#bill-month").value)}`); $("#bill-msg").innerHTML = ""; renderBill(); $("#bill-download").disabled = false; }
-  catch (e) { showErr($("#bill-msg"), e); }
-  btn.disabled = false;
-});
+$("#bill-load").addEventListener("click", () => { $("#bill-result").innerHTML = ""; loadBill(); });
 $("#bill-price").addEventListener("input", () => { try { localStorage.setItem("price", $("#bill-price").value); } catch {} if (bill) renderBill(); });
 function renderBill() {
   const b = bill, pr = parseFloat(price());
@@ -280,7 +274,14 @@ function renderBill() {
       ${hasPrice ? `<div class="stat"><b>${fmt(billed * pr * 1.25, 2)}</b><span>kr inkl moms totalt</span></div>` : ""}
     </div>
     ${b.unmatched.length ? `<div class="msg warn"><b>Kunde inte kopplas till lägenhet – tas inte med i filen</b>
-      <ul class="log">${b.unmatched.map((u) => `<li>${esc(u.who)}: ${fmt(u.kwh, 3)} kWh</li>`).join("")}</ul></div>` : ""}
+      <ul class="log">${b.unmatched.map((u) => `<li>${esc(u.who)}: ${fmt(u.kwh, 3)} kWh</li>`).join("")}</ul>
+      <p>Användaren kopplas via e-post. Ladda upp en aktuell medlemsförteckning (XML) där e-postadressen finns med,
+        så räknas debiteringen om.</p>
+      <div class="toolbar" style="margin:0">
+        <label class="field">Medlemsförteckning (XML)<input type="file" id="members-file" accept=".xml,application/xml,text/xml"></label>
+        <button class="btn primary" id="members-upload">Ladda upp och räkna om</button>
+      </div>
+      <div id="members-msg"></div></div>` : ""}
     ${b.rows.length ? `<div class="tablewrap"><table>
       <thead><tr><th class="num">Lgh</th><th>Användare</th><th class="num">Sessioner</th><th class="num">kWh</th><th class="num">Debiteras</th>${hasPrice ? `<th class="num">Kr inkl moms</th>` : ""}</tr></thead>
       <tbody>${b.rows.map((r) => `<tr><td class="num">${esc(r.apartment)}</td><td>${r.users.map(esc).join(", ")}</td>
@@ -288,6 +289,31 @@ function renderBill() {
         ${hasPrice ? `<td class="num">${fmt(r.billed * pr * 1.25, 2)}</td>` : ""}</tr>`).join("")}</tbody>
     </table></div>` : `<p class="muted">Ingen laddning denna månad.</p>`}`;
 }
+async function loadBill() {
+  const btn = $("#bill-load"); btn.disabled = true; $("#bill-download").disabled = true;
+  loading($("#bill-msg"), "Hämtar laddsessioner från Zaptec …");
+  try { bill = await api(`/api/billing?month=${encodeURIComponent($("#bill-month").value)}`); $("#bill-msg").innerHTML = ""; renderBill(); $("#bill-download").disabled = false; }
+  catch (e) { showErr($("#bill-msg"), e); }
+  btn.disabled = false;
+}
+$("#bill-result").addEventListener("click", async (ev) => {
+  if (ev.target.id !== "members-upload") return;
+  const file = $("#members-file").files[0];
+  if (!file) { showErr($("#members-msg"), new Error("Välj en XML-fil först")); return; }
+  if (!confirm(`Ersätt nuvarande medlemmar.xml med ${file.name}? Den gamla sparas som medlemmar.xml.bak.`)) return;
+  ev.target.disabled = true;
+  loading($("#members-msg"), "Laddar upp …");
+  try {
+    const before = bill.unmatched.length;
+    const r = await api("/api/members", { method: "POST", body: file, headers: { "Content-Type": "application/xml" } });
+    await loadBill();
+    const after = bill.unmatched.length;
+    $("#bill-msg").innerHTML = `<div class="msg">Medlemsförteckningen uppdaterad (${r.member_count} medlemmar med e-post).
+      ${before - after} av ${before} okopplade användare kunde nu kopplas till lägenhet.
+      ${r.warnings.length ? `${r.warnings.length} varningar – se fliken Synk.` : ""}
+      Gå till fliken <b>Synk</b> för att även lägga in nya medlemmar i LibreBooking.</div>`;
+  } catch (e) { showErr($("#members-msg"), e); ev.target.disabled = false; }
+});
 $("#bill-download").addEventListener("click", () => {
   const p = price();
   if (p && Number.isNaN(parseFloat(p))) { showErr($("#bill-msg"), new Error("Ogiltigt pris")); return; }

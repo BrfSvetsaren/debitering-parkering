@@ -8,3 +8,5 @@ debitering_*.xlsx
 *.csv
 
 __pycache__/
+medlemmar.xml.bak
+medlemmar.xml.upload

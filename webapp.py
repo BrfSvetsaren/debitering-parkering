@@ -127,6 +127,34 @@ def sync_apply(create: bool, update: bool) -> dict:
         SYNC_LOCK.release()
 
 
+MAX_UPLOAD = 20 * 1024 * 1024
+MEMBERS_LOCK = threading.Lock()
+
+
+def upload_members(data: bytes) -> dict:
+    """Validera en uppladdad medlems-XML och ersätt medlemmar.xml (gammal sparas som .bak)."""
+    if not data.strip():
+        raise RuntimeError("Filen är tom")
+    target = HERE / "medlemmar.xml"
+    tmp = HERE / "medlemmar.xml.upload"
+    with MEMBERS_LOCK:
+        tmp.write_bytes(data)
+        try:
+            members, warnings = sync_users.read_members(tmp)
+        except Exception as e:  # noqa: BLE001
+            tmp.unlink(missing_ok=True)
+            raise RuntimeError(f"Kunde inte läsa filen som medlemsförteckning: {e}") from None
+        if not members:
+            tmp.unlink(missing_ok=True)
+            raise RuntimeError("Hittade inga medlemmar med e-post i filen "
+                               "(väntade <hbo_medlemsfort_tbl>-rader)")
+        if target.exists():
+            target.replace(HERE / "medlemmar.xml.bak")
+        tmp.replace(target)
+    _BILLING.clear()
+    return {"member_count": len(members), "warnings": warnings}
+
+
 _BILLING: dict[str, tuple[dict, float]] = {}
 BILLING_TTL = 300  # sekunder – nedladdningen återanvänder förhandsgranskningen
 
@@ -209,7 +237,14 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(length) or b"{}")
+            if length > MAX_UPLOAD:
+                self.send_json({"error": "Filen är för stor"}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+                return
+            raw = self.rfile.read(length)
+            if url.path == "/api/members":
+                self.send_json(upload_members(raw))
+                return
+            body = json.loads(raw or b"{}")
             if url.path == "/api/sync/apply":
                 self.send_json(sync_apply(bool(body.get("create")), bool(body.get("update"))))
             else:
