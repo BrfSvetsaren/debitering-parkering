@@ -21,6 +21,25 @@ uppdaterad och för att skapa månadens debiteringsfil för laddning från Zapte
 - `medlemmar.xml` – medlemsförteckning exporterad som XML (innehåller personuppgifter
   och checkas **inte** in).
 
+## Webbgränssnitt
+
+```sh
+python3 webapp.py              # öppna http://127.0.0.1:8000
+python3 webapp.py --port 8080
+```
+
+Tre flikar:
+
+- **Användare** – sök/filtrera bland LibreBooking-användare, ladda ner som CSV.
+- **Synk** – förhandsgranska vad som skulle skapas/uppdateras från `medlemmar.xml`
+  och genomför det med en knapp (kräver bekräftelse).
+- **Debitering** – välj månad (och ev. pris per kWh), se förbrukning per lägenhet och
+  ladda ner den ifyllda debiteringsfilen.
+
+Servern använder bara Pythons standardbibliotek (plus `openpyxl`) och lyssnar endast på
+localhost, eftersom den loggar in med uppgifterna i `.env`. Använd `--host 0.0.0.0` bara
+på ett betrott nät – gränssnittet har ingen egen inloggning.
+
 ## Skript
 
 ### `sync_users.py` – synka medlemmar till LibreBooking

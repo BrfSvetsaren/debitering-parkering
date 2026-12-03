@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parkeringsdebitering</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --border: #e3e6eb;
+    --accent: #1f6feb; --accent-text: #ffffff; --ok: #1a7f37; --warn: #9a6700; --err: #cf222e;
+    --chip: #eef1f5; --row-hover: #f3f6fa;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1218; --panel: #171b23; --text: #e6e9ef; --muted: #9aa3b2; --border: #2a303c;
+      --accent: #4c8dff; --accent-text: #0b0e13; --ok: #3fb950; --warn: #d29922; --err: #f85149;
+      --chip: #222834; --row-hover: #1d222c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--panel); border-bottom: 1px solid var(--border); }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
+  .top { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; padding: 14px 0 0; }
+  h1 { font-size: 18px; margin: 0; }
+  h1 small { color: var(--muted); font-weight: 400; }
+  nav { display: flex; gap: 4px; margin-top: 10px; }
+  nav button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted);
+               padding: 10px 14px; font: inherit; cursor: pointer; }
+  nav button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  main { padding: 24px 0 48px; }
+  section[hidden] { display: none; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; }
+  .card p.lead { margin: 0 0 14px; color: var(--muted); }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-bottom: 14px; }
+  label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+                  border-radius: 7px; padding: 7px 10px; min-width: 0; }
+  input[type=search] { width: 260px; max-width: 100%; }
+  button.btn { font: inherit; border-radius: 7px; padding: 7px 14px; cursor: pointer;
+               border: 1px solid var(--border); background: var(--panel); color: var(--text); }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  button.btn.danger { background: var(--err); border-color: var(--err); color: #fff; font-weight: 600; }
+  button.btn:disabled { opacity: .5; cursor: progress; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  tbody tr:hover { background: var(--row-hover); }
+  td.num, th.num { text-align: right; }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: var(--chip); }
+  .chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); }
+  .muted { color: var(--muted); }
+  .msg { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; border: 1px solid var(--border); background: var(--panel); }
+  .msg.err { border-color: var(--err); color: var(--err); }
+  .msg.warn { border-color: var(--warn); }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent);
+             border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  details { margin-top: 10px; } summary { cursor: pointer; font-weight: 600; }
+  ul.log { margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
+  ul.log li.bad { color: var(--err); }
+  .checks { display: flex; gap: 16px; flex-wrap: wrap; margin: 10px 0 14px; }
+  @media (max-width: 600px) { input[type=search] { width: 100%; } .toolbar > * { flex: 1 1 100%; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top"><h1>Parkeringsdebitering <small>Brf Svetsaren</small></h1></div>
+    <nav role="tablist">
+      <button role="tab" data-tab="users" aria-selected="true">Användare</button>
+      <button role="tab" data-tab="sync" aria-selected="false">Synk</button>
+      <button role="tab" data-tab="billing" aria-selected="false">Debitering</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- ======================================================== Användare -->
+  <section id="tab-users">
+    <div class="stats" id="user-stats"></div>
+    <div class="card">
+      <h2>Användare i LibreBooking</h2>
+      <p class="lead">Alla användare, aktiva och inaktiva, med lägenhetsnummer.</p>
+      <div class="toolbar">
+        <label class="field">Sök<input type="search" id="user-q" placeholder="Namn, e-post eller lägenhet"></label>
+        <label class="field">Status
+          <select id="user-status"><option value="">Alla</option><option>aktiv</option><option>inaktiv</option></select>
+        </label>
+        <button class="btn" id="user-refresh">Hämta på nytt</button>
+        <button class="btn" id="user-csv">Ladda ner CSV</button>
+      </div>
+      <div id="user-msg"></div>
+      <div class="tablewrap"><table>
+        <thead><tr><th class="num">Lgh</th><th>Namn</th><th>E-post</th><th>Telefon</th><th>Status</th></tr></thead>
+        <tbody id="user-body"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- ======================================================== Synk -->
+  <section id="tab-sync" hidden>
+    <div class="card">
+      <h2>Synka medlemmar till LibreBooking</h2>
+      <p class="lead">Jämför <code>medlemmar.xml</code> med LibreBooking. Nya användare skapas som inaktiva och får inget mejl.
+        Ingen användare raderas.</p>
+      <div class="toolbar"><button class="btn primary" id="sync-plan">Förhandsgranska</button></div>
+      <div id="sync-msg"></div>
+      <div id="sync-result"></div>
+    </div>
+  </section>
+
+  <!-- ======================================================== Debitering -->
+  <section id="tab-billing" hidden>
+    <div class="card">
+      <h2>Debitering av laddning</h2>
+      <p class="lead">Hämtar månadens laddsessioner från Zaptec, kopplar dem till lägenhet och fyller i debiteringsmallen.</p>
+      <div class="toolbar">
+        <label class="field">Månad<input type="month" id="bill-month"></label>
+        <label class="field">Kr/kWh exkl moms (valfritt)<input type="text" inputmode="decimal" id="bill-price" placeholder="t.ex. 2,50" size="12"></label>
+        <button class="btn primary" id="bill-load">Hämta</button>
+        <button class="btn" id="bill-download" disabled>Ladda ner Excel</button>
+      </div>
+      <div id="bill-msg"></div>
+      <div id="bill-result"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (n, d = 1) => Number(n).toLocaleString("sv-SE", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json",
+    "X-Requested-By": "parkeringsdebitering", ...(opts.headers || {}) } });
+  const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+  if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+const loading = (el, text) => { el.innerHTML = `<div class="msg"><span class="spinner"></span>${esc(text)}</div>`; };
+const showErr = (el, e) => { el.innerHTML = `<div class="msg err">${esc(e.message || e)}</div>`; };
+
+/* ---------- flikar */
+document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.tab)));
+function selectTab(name) {
+  document.querySelectorAll("nav button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === name));
+  document.querySelectorAll("main section").forEach((s) => (s.hidden = s.id !== `tab-${name}`));
+  try { localStorage.setItem("tab", name); } catch {}
+  if (name === "users" && !users) loadUsers();
+}
+
+/* ---------- användare */
+let users = null;
+async function loadUsers(refresh = false) {
+  const btn = $("#user-refresh"); btn.disabled = true;
+  loading($("#user-msg"), "Hämtar användare från LibreBooking – det kan ta en minut …");
+  try {
+    const d = await api(`/api/users${refresh ? "?refresh=1" : ""}`);
+    users = d.users;
+    $("#user-msg").innerHTML = d.fetched_at
+      ? `<p class="muted">Hämtat ${new Date(d.fetched_at * 1000).toLocaleString("sv-SE")}</p>` : "";
+    renderUsers();
+  } catch (e) { showErr($("#user-msg"), e); }
+  btn.disabled = false;
+}
+function renderUsers() {
+  if (!users) return;
+  const q = $("#user-q").value.trim().toLowerCase(), st = $("#user-status").value;
+  const rows = users.filter((u) => (!st || u.status === st) &&
+    (!q || `${u.lagenhet} ${u.namn} ${u.epost}`.toLowerCase().includes(q)));
+  $("#user-body").innerHTML = rows.map((u) => `<tr>
+    <td class="num">${esc(u.lagenhet || "–")}</td><td>${esc(u.namn)}</td><td>${esc(u.epost)}</td>
+    <td>${esc(u.telefon)}</td><td><span class="chip ${u.status === "aktiv" ? "ok" : ""}">${esc(u.status)}</span></td></tr>`).join("")
+    || `<tr><td colspan="5" class="muted">Inga träffar</td></tr>`;
+  const apts = new Set(users.map((u) => u.lagenhet).filter(Boolean));
+  $("#user-stats").innerHTML = [
+    [users.length, "användare"], [users.filter((u) => u.status === "aktiv").length, "aktiva"],
+    [apts.size, "lägenheter"], [users.filter((u) => !u.lagenhet).length, "utan lägenhet"],
+  ].map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+}
+$("#user-q").addEventListener("input", renderUsers);
+$("#user-status").addEventListener("change", renderUsers);
+$("#user-refresh").addEventListener("click", () => loadUsers(true));
+$("#user-csv").addEventListener("click", () => {
+  if (!users) return;
+  const cols = ["lagenhet", "namn", "epost", "telefon", "status"];
+  const csv = [cols.join(";"), ...users.map((u) => cols.map((c) => `"${String(u[c] ?? "").replace(/"/g, '""')}"`).join(";"))].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" }));
+  a.download = "anvandare.csv"; a.click();
+});
+
+/* ---------- synk */
+let plan = null;
+$("#sync-plan").addEventListener("click", async () => {
+  const btn = $("#sync-plan"); btn.disabled = true; $("#sync-result").innerHTML = "";
+  loading($("#sync-msg"), "Jämför medlemmar.xml med LibreBooking …");
+  try { plan = await api("/api/sync/plan"); $("#sync-msg").innerHTML = ""; renderPlan(); }
+  catch (e) { showErr($("#sync-msg"), e); }
+  btn.disabled = false;
+});
+function list(title, items, render, open = false) {
+  return `<details ${open && items.length ? "open" : ""}><summary>${esc(title)} (${items.length})</summary>
+    ${items.length ? `<div class="tablewrap"><table><tbody>${items.map(render).join("")}</tbody></table></div>` : `<p class="muted">Inga.</p>`}</details>`;
+}
+function renderPlan() {
+  const p = plan;
+  const nothing = !p.to_create.length && !p.to_update.length;
+  $("#sync-result").innerHTML = `
+    <div class="stats">
+      <div class="stat"><b>${p.member_count}</b><span>medlemmar med e-post</span></div>
+      <div class="stat"><b>${p.to_create.length}</b><span>att skapa</span></div>
+      <div class="stat"><b>${p.to_update.length}</b><span>att uppdatera</span></div>
+      <div class="stat"><b>${p.not_in_xml.length}</b><span>bara i LibreBooking</span></div>
+    </div>
+    ${p.warnings.length ? `<div class="msg warn"><b>Observera</b><ul class="log">${p.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
+    ${list("Skapas (inaktiva)", p.to_create, (m) => `<tr><td class="num">${esc(m.apartment)}</td><td>${esc(m.name)}</td><td>${esc(m.email)}</td></tr>`, true)}
+    ${list("Uppdateras", p.to_update, (m) => `<tr><td>${esc(m.email)}</td><td>${m.changes.map(esc).join("<br>")}</td></tr>`, true)}
+    ${list("Hoppas över (ogiltigt lägenhetsnummer)", p.invalid, (m) => `<tr><td class="num">${esc(m.apartment)}</td><td>${esc(m.email)}</td></tr>`)}
+    ${list("Finns bara i LibreBooking (rörs ej)", p.not_in_xml, (u) => `<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td></tr>`)}
+    ${nothing ? `<p class="msg">Allt är redan i synk.</p>` : `
+      <div class="checks">
+        <label><input type="checkbox" id="do-create" ${p.to_create.length ? "checked" : "disabled"}> Skapa nya</label>
+        <label><input type="checkbox" id="do-update" ${p.to_update.length ? "checked" : "disabled"}> Uppdatera befintliga</label>
+      </div>
+      <button class="btn danger" id="sync-apply">Genomför ändringarna</button>`}
+    <div id="sync-log"></div>`;
+  const apply = $("#sync-apply");
+  if (apply) apply.addEventListener("click", applySync);
+}
+async function applySync() {
+  const create = $("#do-create").checked, update = $("#do-update").checked;
+  if (!create && !update) return;
+  const n = (create ? plan.to_create.length : 0) + (update ? plan.to_update.length : 0);
+  if (!confirm(`Genomför ${n} ändringar i LibreBooking?`)) return;
+  const btn = $("#sync-apply"); btn.disabled = true;
+  loading($("#sync-log"), "Skriver till LibreBooking …");
+  try {
+    const r = await api("/api/sync/apply", { method: "POST", body: JSON.stringify({ create, update }) });
+    users = null;
+    $("#sync-log").innerHTML = `<div class="msg ${r.errors ? "err" : ""}">Klart. ${r.errors} fel.
+      <ul class="log">${r.log.map((l) => `<li class="${l.ok ? "" : "bad"}">${esc(l.text)}</li>`).join("")}</ul></div>`;
+  } catch (e) { showErr($("#sync-log"), e); btn.disabled = false; }
+}
+
+/* ---------- debitering */
+(() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+  $("#bill-month").value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; })();
+try { const p = localStorage.getItem("price"); if (p) $("#bill-price").value = p; } catch {}
+const price = () => $("#bill-price").value.trim().replace(",", ".");
+let bill = null;
+
+$("#bill-load").addEventListener("click", async () => {
+  const btn = $("#bill-load"); btn.disabled = true; $("#bill-download").disabled = true; $("#bill-result").innerHTML = "";
+  loading($("#bill-msg"), "Hämtar laddsessioner från Zaptec …");
+  try { bill = await api(`/api/billing?month=${encodeURIComponent($("#bill-month").value)}`); $("#bill-msg").innerHTML = ""; renderBill(); $("#bill-download").disabled = false; }
+  catch (e) { showErr($("#bill-msg"), e); }
+  btn.disabled = false;
+});
+$("#bill-price").addEventListener("input", () => { try { localStorage.setItem("price", $("#bill-price").value); } catch {} if (bill) renderBill(); });
+function renderBill() {
+  const b = bill, pr = parseFloat(price());
+  const hasPrice = !Number.isNaN(pr);
+  const billed = b.rows.reduce((s, r) => s + r.billed, 0);
+  $("#bill-result").innerHTML = `
+    <div class="stats">
+      <div class="stat"><b>${b.session_count}</b><span>sessioner ${esc(b.first)} – ${esc(b.last)}</span></div>
+      <div class="stat"><b>${b.rows.length}</b><span>lägenheter</span></div>
+      <div class="stat"><b>${fmt(b.total_kwh)}</b><span>kWh uppmätt</span></div>
+      <div class="stat"><b>${billed}</b><span>kWh debiteras (heltal)</span></div>
+      ${hasPrice ? `<div class="stat"><b>${fmt(billed * pr * 1.25, 2)}</b><span>kr inkl moms totalt</span></div>` : ""}
+    </div>
+    ${b.unmatched.length ? `<div class="msg warn"><b>Kunde inte kopplas till lägenhet – tas inte med i filen</b>
+      <ul class="log">${b.unmatched.map((u) => `<li>${esc(u.who)}: ${fmt(u.kwh, 3)} kWh</li>`).join("")}</ul></div>` : ""}
+    ${b.rows.length ? `<div class="tablewrap"><table>
+      <thead><tr><th class="num">Lgh</th><th>Användare</th><th class="num">Sessioner</th><th class="num">kWh</th><th class="num">Debiteras</th>${hasPrice ? `<th class="num">Kr inkl moms</th>` : ""}</tr></thead>
+      <tbody>${b.rows.map((r) => `<tr><td class="num">${esc(r.apartment)}</td><td>${r.users.map(esc).join(", ")}</td>
+        <td class="num">${r.sessions}</td><td class="num">${fmt(r.kwh, 3)}</td><td class="num">${r.billed}</td>
+        ${hasPrice ? `<td class="num">${fmt(r.billed * pr * 1.25, 2)}</td>` : ""}</tr>`).join("")}</tbody>
+    </table></div>` : `<p class="muted">Ingen laddning denna månad.</p>`}`;
+}
+$("#bill-download").addEventListener("click", () => {
+  const p = price();
+  if (p && Number.isNaN(parseFloat(p))) { showErr($("#bill-msg"), new Error("Ogiltigt pris")); return; }
+  location.href = `/api/billing.xlsx?month=${encodeURIComponent($("#bill-month").value)}${p ? `&price=${encodeURIComponent(p)}` : ""}`;
+});
+
+/* ---------- start */
+let start = "users"; try { start = localStorage.getItem("tab") || "users"; } catch {}
+selectTab(start);
+</script>
+</body>
+</html>

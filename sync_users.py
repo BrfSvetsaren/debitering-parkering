@@ -295,6 +295,99 @@ def same_apartment(a: str, b: str) -> bool:
     return a.lstrip("0") == b.lstrip("0")
 
 
+def connect() -> LibreBooking:
+    """Inloggad LibreBooking-klient enligt miljövariabler/.env."""
+    load_env(HERE / ".env")
+    url = os.environ.get("LIBREBOOKING_URL", "https://boka.brfsvetsaren.se")
+    user = os.environ.get("LIBREBOOKING_USER")
+    pwd = os.environ.get("LIBREBOOKING_PASSWORD")
+    if not user or not pwd:
+        raise RuntimeError("Sätt LIBREBOOKING_USER och LIBREBOOKING_PASSWORD (t.ex. i .env)")
+    lb = LibreBooking(url, user, pwd)
+    lb.login()
+    return lb
+
+
+@dataclass
+class SyncPlan:
+    apt_attr_id: int
+    apt_regex: str
+    to_create: list[Member]
+    to_update: list[tuple[Member, dict, list[str]]]
+    invalid: list[Member]
+    not_in_xml: list[dict]
+
+
+def apartment_attribute(lb: LibreBooking) -> dict:
+    attrs = [a for a in lb.user_attributes() if a["label"] == APARTMENT_ATTRIBUTE_LABEL]
+    if not attrs:
+        raise RuntimeError(f"Hittar inget användarattribut '{APARTMENT_ATTRIBUTE_LABEL}'")
+    return attrs[0]
+
+
+def plan_sync(lb: LibreBooking, members: list[Member], users: list[dict] | None = None) -> SyncPlan:
+    attr = apartment_attribute(lb)
+    apt_attr_id = int(attr["id"])
+    apt_regex = php_regex_to_python(attr.get("regex") or "")
+    if users is None:
+        users = lb.users()
+    existing = {u["emailAddress"].strip().lower(): u for u in users if u.get("emailAddress")}
+    to_create, to_update, invalid = [], [], []
+
+    for m in members:
+        if apt_regex and not apt_regex.search(m.apartment):
+            invalid.append(m)
+            continue
+        u = existing.get(m.email.lower())
+        if u is None:
+            to_create.append(m)
+            continue
+        changes = []
+        if u["firstName"] != m.first_name or u["lastName"] != m.last_name:
+            changes.append(f"namn '{u['firstName']} {u['lastName']}' -> '{m.first_name} {m.last_name}'")
+        if (u.get("phoneNumber") or "") != m.phone and m.phone:
+            changes.append(f"telefon '{u.get('phoneNumber') or ''}' -> '{m.phone}'")
+        cur_apt = attr_value(u, apt_attr_id)
+        if not same_apartment(cur_apt, m.apartment):
+            changes.append(f"lägenhet '{cur_apt}' -> '{m.apartment}'")
+        if changes:
+            to_update.append((m, u, changes))
+
+    xml_emails = {m.email.lower() for m in members}
+    not_in_xml = [u for e, u in existing.items() if e not in xml_emails]
+    return SyncPlan(apt_attr_id, attr.get("regex") or "", to_create, to_update, invalid, not_in_xml)
+
+
+def create_member(lb: LibreBooking, m: Member, apt_attr_id: int) -> int:
+    """Skapar användaren och inaktiverar den direkt. Returnerar id."""
+    payload = {
+        "firstName": m.first_name, "lastName": m.last_name,
+        "emailAddress": m.email, "userName": m.email,
+        "timezone": TIMEZONE, "language": LANGUAGE, "phone": m.phone,
+        "organization": "", "position": "",
+        "password": random_password(),
+        "customAttributes": [{"attributeId": apt_attr_id, "attributeValue": m.apartment}],
+    }
+    uid = lb.create_user(payload)
+    lb.deactivate_user(uid)
+    return uid
+
+
+def update_member(lb: LibreBooking, m: Member, u: dict, apt_attr_id: int) -> None:
+    full = lb.user(int(u["id"]))
+    payload = {
+        "firstName": m.first_name, "lastName": m.last_name,
+        "emailAddress": full["emailAddress"], "userName": full["userName"],
+        "timezone": full.get("timezone") or TIMEZONE,
+        "phone": m.phone or full.get("phoneNumber") or "",
+        "organization": full.get("organization") or "",
+        "position": full.get("position") or "",
+        "customAttributes": [{"attributeId": apt_attr_id, "attributeValue": m.apartment}],
+        "groups": [int(g["id"]) for g in full.get("groups") or []],
+    }
+    lb.update_user(int(u["id"]), payload)
+
+
 def main() -> int:
     load_env(HERE / ".env")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -304,66 +397,33 @@ def main() -> int:
     ap.add_argument("--limit", type=int, help="skapa högst så här många nya användare (för test)")
     args = ap.parse_args()
 
-    url = os.environ.get("LIBREBOOKING_URL", "https://boka.brfsvetsaren.se")
-    user = os.environ.get("LIBREBOOKING_USER")
-    pwd = os.environ.get("LIBREBOOKING_PASSWORD")
-    if not user or not pwd:
-        sys.exit("Sätt LIBREBOOKING_USER och LIBREBOOKING_PASSWORD (t.ex. i .env)")
-
     members, warnings = read_members(Path(args.xml))
     print(f"{len(members)} unika medlemmar med e-post i {args.xml}")
     for w in warnings:
         print(f"  OBS: {w}")
 
-    lb = LibreBooking(url, user, pwd)
-    lb.login()
     try:
-        attrs = [a for a in lb.user_attributes() if a["label"] == APARTMENT_ATTRIBUTE_LABEL]
-        if not attrs:
-            sys.exit(f"Hittar inget användarattribut '{APARTMENT_ATTRIBUTE_LABEL}'")
-        apt_attr_id = int(attrs[0]["id"])
-        apt_regex = php_regex_to_python(attrs[0].get("regex") or "")
+        lb = connect()
+    except RuntimeError as e:
+        sys.exit(str(e))
+    try:
+        plan = plan_sync(lb, members)
 
-        existing = {u["emailAddress"].strip().lower(): u for u in lb.users() if u.get("emailAddress")}
-        to_create, to_update, invalid = [], [], []
-
-        for m in members:
-            if apt_regex and not apt_regex.search(m.apartment):
-                invalid.append(m)
-                continue
-            u = existing.get(m.email.lower())
-            if u is None:
-                to_create.append(m)
-                continue
-            changes = []
-            if u["firstName"] != m.first_name or u["lastName"] != m.last_name:
-                changes.append(f"namn '{u['firstName']} {u['lastName']}' -> '{m.first_name} {m.last_name}'")
-            if (u.get("phoneNumber") or "") != m.phone and m.phone:
-                changes.append(f"telefon '{u.get('phoneNumber') or ''}' -> '{m.phone}'")
-            cur_apt = attr_value(u, apt_attr_id)
-            if not same_apartment(cur_apt, m.apartment):
-                changes.append(f"lägenhet '{cur_apt}' -> '{m.apartment}'")
-            if changes:
-                to_update.append((m, u, changes))
-
-        xml_emails = {m.email.lower() for m in members}
-        not_in_xml = [u for e, u in existing.items() if e not in xml_emails]
-
-        if invalid:
-            print(f"\n{len(invalid)} medlemmar hoppas över – Lägenhetsnummer godkänns inte av "
-                  f"attributets regex {attrs[0].get('regex')!r} i LibreBooking:")
-            for m in invalid:
+        if plan.invalid:
+            print(f"\n{len(plan.invalid)} medlemmar hoppas över – Lägenhetsnummer godkänns inte av "
+                  f"attributets regex {plan.apt_regex!r} i LibreBooking:")
+            for m in plan.invalid:
                 print(f"  {m.email:40} lgh {m.apartment}")
 
-        print(f"\nSkapa (inaktiva): {len(to_create)}")
-        for m in to_create:
+        print(f"\nSkapa (inaktiva): {len(plan.to_create)}")
+        for m in plan.to_create:
             print(f"  + {m.first_name} {m.last_name} <{m.email}> lgh {m.apartment}")
-        print(f"\nUppdatera: {0 if args.no_update else len(to_update)}")
+        print(f"\nUppdatera: {0 if args.no_update else len(plan.to_update)}")
         if not args.no_update:
-            for m, u, changes in to_update:
+            for m, u, changes in plan.to_update:
                 print(f"  ~ {m.email}: {', '.join(changes)}")
-        print(f"\nFinns i LibreBooking men inte i XML (rörs ej): {len(not_in_xml)}")
-        for u in not_in_xml:
+        print(f"\nFinns i LibreBooking men inte i XML (rörs ej): {len(plan.not_in_xml)}")
+        for u in plan.not_in_xml:
             print(f"  ? {u['userName']} <{u['emailAddress']}>")
 
         if not args.apply:
@@ -371,21 +431,13 @@ def main() -> int:
             return 0
 
         errors = 0
+        to_create, to_update = plan.to_create, plan.to_update
         if args.limit is not None:
             to_create = to_create[:args.limit]
             to_update = to_update[:args.limit]
         for m in to_create:
-            payload = {
-                "firstName": m.first_name, "lastName": m.last_name,
-                "emailAddress": m.email, "userName": m.email,
-                "timezone": TIMEZONE, "language": LANGUAGE, "phone": m.phone,
-                "organization": "", "position": "",
-                "password": random_password(),
-                "customAttributes": [{"attributeId": apt_attr_id, "attributeValue": m.apartment}],
-            }
             try:
-                uid = lb.create_user(payload)
-                lb.deactivate_user(uid)
+                uid = create_member(lb, m, plan.apt_attr_id)
                 print(f"Skapad + inaktiverad: {m.email} (id {uid})")
             except RuntimeError as e:
                 errors += 1
@@ -393,19 +445,8 @@ def main() -> int:
 
         if not args.no_update:
             for m, u, _ in to_update:
-                full = lb.user(int(u["id"]))
-                payload = {
-                    "firstName": m.first_name, "lastName": m.last_name,
-                    "emailAddress": full["emailAddress"], "userName": full["userName"],
-                    "timezone": full.get("timezone") or TIMEZONE,
-                    "phone": m.phone or full.get("phoneNumber") or "",
-                    "organization": full.get("organization") or "",
-                    "position": full.get("position") or "",
-                    "customAttributes": [{"attributeId": apt_attr_id, "attributeValue": m.apartment}],
-                    "groups": [int(g["id"]) for g in full.get("groups") or []],
-                }
                 try:
-                    lb.update_user(int(u["id"]), payload)
+                    update_member(lb, m, u, plan.apt_attr_id)
                     print(f"Uppdaterad: {m.email}")
                 except RuntimeError as e:
                     errors += 1

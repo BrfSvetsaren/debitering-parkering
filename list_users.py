@@ -7,39 +7,40 @@ LIBREBOOKING_PASSWORD (miljövariabler eller .env). --csv skriver CSV till stdou
 from __future__ import annotations
 
 import csv
-import os
 import sys
 
-from sync_users import APARTMENT_ATTRIBUTE_LABEL, HERE, LibreBooking, attr_value, load_env
+from sync_users import apartment_attribute, attr_value, connect
+
+
+def user_rows(users: list[dict], apt_attr_id: int) -> list[dict]:
+    rows = [{
+        "id": u.get("id"),
+        "lagenhet": attr_value(u, apt_attr_id),
+        "namn": f"{u.get('firstName', '')} {u.get('lastName', '')}".strip(),
+        "epost": u.get("emailAddress", ""),
+        "telefon": u.get("phoneNumber") or "",
+        "status": "aktiv" if str(u.get("statusId")) == "1" else "inaktiv",
+    } for u in users]
+    rows.sort(key=lambda r: (int(r["lagenhet"]) if r["lagenhet"].isdigit() else 10**9, r["namn"]))
+    return rows
+
+
+def fetch_users() -> tuple[list[dict], list[dict]]:
+    """Returnerar (rå användardata från API:t, tabellrader)."""
+    lb = connect()
+    try:
+        apt_id = int(apartment_attribute(lb)["id"])
+        users = lb.users()
+    finally:
+        lb.logout()
+    return users, user_rows(users, apt_id)
 
 
 def main() -> int:
-    load_env(HERE / ".env")
-    url = os.environ.get("LIBREBOOKING_URL", "https://boka.brfsvetsaren.se")
-    user, pwd = os.environ.get("LIBREBOOKING_USER"), os.environ.get("LIBREBOOKING_PASSWORD")
-    if not user or not pwd:
-        sys.exit("Sätt LIBREBOOKING_USER och LIBREBOOKING_PASSWORD (t.ex. i .env)")
-
-    lb = LibreBooking(url, user, pwd)
-    lb.login()
     try:
-        attrs = [a for a in lb.user_attributes() if a["label"] == APARTMENT_ATTRIBUTE_LABEL]
-        if not attrs:
-            sys.exit(f"Hittar inget användarattribut '{APARTMENT_ATTRIBUTE_LABEL}'")
-        apt_id = int(attrs[0]["id"])
-        rows = []
-        for u in lb.users():
-            rows.append({
-                "id": u.get("id"),
-                "lagenhet": attr_value(u, apt_id),
-                "namn": f"{u.get('firstName', '')} {u.get('lastName', '')}".strip(),
-                "epost": u.get("emailAddress", ""),
-                "status": "aktiv" if str(u.get("statusId")) == "1" else "inaktiv",
-            })
-    finally:
-        lb.logout()
-
-    rows.sort(key=lambda r: (int(r["lagenhet"]) if r["lagenhet"].isdigit() else 10**9, r["namn"]))
+        _, rows = fetch_users()
+    except RuntimeError as e:
+        sys.exit(str(e))
     if "--csv" in sys.argv:
         w = csv.DictWriter(sys.stdout, fieldnames=list(rows[0]))
         w.writeheader()
