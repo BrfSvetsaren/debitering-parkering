@@ -1,0 +1,10 @@
+# Medlemsförteckningen (medlemmar.xml) och dess metadata sparas här.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: debitering-parkering-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi

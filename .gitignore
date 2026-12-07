@@ -11,3 +11,4 @@ __pycache__/
 medlemmar.xml.bak
 medlemmar.xml.upload
 medlemmar.meta.json
+k8s/secret.env

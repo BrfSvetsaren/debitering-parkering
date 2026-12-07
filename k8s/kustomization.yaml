@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: debitering-parkering
+
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+
+# Inloggningsuppgifter skapas från k8s/secret.env (checkas inte in).
+# Kopiera secret.env.example till secret.env och fyll i.
+secretGenerator:
+  - name: debitering-parkering-credentials
+    envs:
+      - secret.env
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: debitering-parkering
+    includeSelectors: true
+
+images:
+  - name: ghcr.io/brfsvetsaren/debitering-parkering
+    newTag: latest

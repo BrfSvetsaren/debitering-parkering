@@ -107,3 +107,27 @@ Resultatet sparas som `debitering_laddning_ÅÅÅÅ-MM.xlsx`.
 
 `.env`, `medlemmar.xml`, medlemsförteckningar och genererade debiteringsfiler är
 undantagna i `.gitignore` och ska inte checkas in.
+
+## Kubernetes
+
+Manifest finns i `k8s/` (kustomize). Appen nås på <http://debitera.svetsaren.lan> via en Ingress.
+
+Imagen byggs av GitHub Actions (`.github/workflows/image.yaml`) vid varje push till `main` och
+publiceras som `ghcr.io/brfsvetsaren/debitering-parkering:latest`. Är paketet privat på GHCR
+behöver klustret en image pull secret.
+
+```sh
+cp k8s/secret.env.example k8s/secret.env   # fyll i inloggningsuppgifterna (checkas inte in)
+kubectl apply -k k8s/
+```
+
+- Namespace `debitering-parkering`, en replika (cache i minnet och en RWO-volym).
+- Medlemsförteckningen sparas på en PersistentVolumeClaim (`/data`, styrs av `DATA_DIR`).
+  Ladda upp den via webbgränssnittet efter första driftsättningen.
+- Ingressen saknar `ingressClassName` och använder klustrets standardklass – sätt den i
+  `k8s/ingress.yaml` om klustret inte har någon. Annoteringarna för större uppladdningar och
+  långa synkar gäller ingress-nginx.
+- `debitera.svetsaren.lan` måste peka på ingress-controllerns IP i er DNS (eller `/etc/hosts`).
+- Gränssnittet har ingen egen inloggning: alla som når adressen kan se medlemsdata och köra synk.
+
+Bygga lokalt: `podman build -t debitering-parkering .` (eller `docker build`).

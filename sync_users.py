@@ -33,6 +33,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# Var medlemmar.xml m.m. sparas. Standard är projektmappen; i en container en volym.
+DATA_DIR = Path(os.environ.get("DATA_DIR") or HERE)
+MEMBERS_XML = DATA_DIR / "medlemmar.xml"
 APARTMENT_ATTRIBUTE_LABEL = "Lägenhetsnummer"
 LANGUAGE = "sv_sv"
 TIMEZONE = "Europe/Stockholm"
@@ -391,7 +394,7 @@ def update_member(lb: LibreBooking, m: Member, u: dict, apt_attr_id: int) -> Non
 def main() -> int:
     load_env(HERE / ".env")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--xml", default=str(HERE / "medlemmar.xml"))
+    ap.add_argument("--xml", default=str(MEMBERS_XML))
     ap.add_argument("--apply", action="store_true", help="skriv ändringar (annars torrkörning)")
     ap.add_argument("--no-update", action="store_true", help="skapa bara nya, uppdatera inte befintliga")
     ap.add_argument("--limit", type=int, help="skapa högst så här många nya användare (för test)")

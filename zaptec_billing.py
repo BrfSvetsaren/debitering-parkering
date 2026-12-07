@@ -28,7 +28,7 @@ from pathlib import Path
 
 import openpyxl
 
-from sync_users import HERE, apartment_attribute, attr_value, connect, load_env, read_members
+from sync_users import HERE, MEMBERS_XML, apartment_attribute, attr_value, connect, load_env, read_members
 
 ZAPTEC_API = "https://api.zaptec.com"
 BRF_NR = "9105"
@@ -89,7 +89,7 @@ def apartment_lookup(users: list[dict] | None = None, use_librebooking: bool = T
     users: färdighämtade LibreBooking-användare (annars hämtas de).
     """
     lookup: dict[str, str] = {}
-    xml = HERE / "medlemmar.xml"
+    xml = MEMBERS_XML
     if xml.exists():
         members, _ = read_members(xml)
         lookup.update({m.email.lower(): m.apartment for m in members})

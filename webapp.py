@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import signal
 import threading
 import time
 import traceback
@@ -28,7 +29,7 @@ from pathlib import Path
 import list_users
 import sync_users
 import zaptec_billing
-from sync_users import HERE, load_env
+from sync_users import DATA_DIR, HERE, MEMBERS_XML, load_env
 
 STATIC = HERE / "web"
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -72,7 +73,7 @@ def member_dict(m: sync_users.Member) -> dict:
 
 
 def load_members(xml: Path | None = None) -> tuple[list[sync_users.Member], list[str]]:
-    xml = xml or HERE / "medlemmar.xml"
+    xml = xml or MEMBERS_XML
     if not xml.exists():
         raise RuntimeError(f"Hittar inte {xml.name} i projektmappen")
     return sync_users.read_members(xml)
@@ -136,12 +137,12 @@ MAX_UPLOAD = 20 * 1024 * 1024
 MEMBERS_LOCK = threading.Lock()
 
 
-MEMBERS_META = HERE / "medlemmar.meta.json"
+MEMBERS_META = DATA_DIR / "medlemmar.meta.json"
 
 
 def members_info() -> dict:
     """Status för medlemmar.xml: när den laddades upp (eller ändrades) och hur många medlemmar."""
-    target = HERE / "medlemmar.xml"
+    target = MEMBERS_XML
     if not target.exists():
         return {"exists": False}
     mtime = target.stat().st_mtime
@@ -166,8 +167,8 @@ def upload_members(data: bytes, filename: str = "") -> dict:
     """Validera en uppladdad medlems-XML och ersätt medlemmar.xml (gammal sparas som .bak)."""
     if not data.strip():
         raise RuntimeError("Filen är tom")
-    target = HERE / "medlemmar.xml"
-    tmp = HERE / "medlemmar.xml.upload"
+    target = MEMBERS_XML
+    tmp = DATA_DIR / "medlemmar.xml.upload"
     with MEMBERS_LOCK:
         tmp.write_bytes(data)
         try:
@@ -180,7 +181,7 @@ def upload_members(data: bytes, filename: str = "") -> dict:
             raise RuntimeError("Hittade inga medlemmar med e-post i filen "
                                "(väntade <hbo_medlemsfort_tbl>-rader)")
         if target.exists():
-            target.replace(HERE / "medlemmar.xml.bak")
+            target.replace(DATA_DIR / "medlemmar.xml.bak")
         tmp.replace(target)
         MEMBERS_META.write_text(json.dumps({
             "uploaded_at": time.time(), "filename": Path(filename).name[:200],
@@ -302,10 +303,16 @@ def main() -> None:
     args = ap.parse_args()
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"Parkeringsdebitering körs på http://{args.host}:{args.port}  (Ctrl+C för att avsluta)")
+    # Avsluta snyggt på SIGTERM (t.ex. när Kubernetes stoppar podden).
+    def stop(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        httpd.server_close()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: debitering-parkering
+  annotations:
+    # Gäller ingress-nginx (ignoreras av andra controllers):
+    # tillåt uppladdning av medlemsförteckning och långa synkar mot LibreBooking.
+    nginx.ingress.kubernetes.io/proxy-body-size: 20m
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+spec:
+  # Ingen ingressClassName: klustrets standardklass används.
+  # Sätt t.ex. "nginx" eller "traefik" om klustret saknar standardklass.
+  rules:
+    - host: debitera.svetsaren.lan
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: debitering-parkering
+                port:
+                  name: http
